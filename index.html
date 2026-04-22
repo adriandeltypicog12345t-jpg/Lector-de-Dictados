@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Dictado Master</title>
+  
+  <link rel="icon" type="image/png" href="https://cdn-icons-png.flaticon.com/512/30/30766.png">
+  <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/30/30766.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=Lora:wght@400;700&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #0e0d0b; --surface: #17150f; --border: #2e2b22;
+      --text: #e2d9c8; --muted: #6b6255; --gold: #c8a040;
+      --gold-lt: #e0b84a; --radius: 12px;
+    }
+    body { background: var(--bg); color: var(--text); font-family: 'Lora', serif; min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 1rem; }
+    .wrapper { width: 100%; max-width: 600px; display: flex; flex-direction: column; gap: 1rem; }
+    header { text-align: center; margin-bottom: 0.5rem; }
+    header h1 { font-family: 'Playfair Display', serif; color: var(--gold-lt); font-size: 1.8rem; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.2rem; }
+    textarea { width: 100%; min-height: 150px; background: #110f0a; border: 1px solid var(--border); border-radius: 8px; color: var(--text); padding: 1rem; font-size: 1rem; outline: none; transition: filter 0.5s ease; }
+    .oculto { filter: blur(18px); pointer-events: none; opacity: 0.5; }
+    .lang-selector { display: flex; gap: 5px; margin-bottom: 1rem; }
+    .lang-btn { flex: 1; padding: 0.6rem; border: 1px solid var(--border); background: #110f0a; color: var(--muted); border-radius: 6px; cursor: pointer; font-size: 0.8rem; }
+    .lang-btn.active { border-color: var(--gold); color: var(--gold); background: rgba(200,160,64,0.1); }
+    .btn { width: 100%; padding: 1rem; border: none; border-radius: 8px; font-size: 1rem; font-weight: bold; cursor: pointer; transition: 0.2s; margin-top: 8px; }
+    .btn-primary { background: var(--gold); color: #0e0d0b; }
+    .btn-repeat { background: #1a1812; color: var(--gold-lt); border: 1px solid var(--gold); }
+    .btn:disabled { opacity: 0.15; filter: grayscale(1); cursor: not-allowed; }
+    .status-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.2rem; }
+    .fragment-box { background: #110f0a; border-left: 4px solid var(--gold); padding: 1rem; font-style: italic; margin: 10px 0; min-height: 40px; text-align: center; }
+    .recharge-bar { height: 6px; background: #000; border-radius: 3px; margin-top: 8px; overflow: hidden; border: 1px solid var(--border); }
+    .recharge-fill { height: 100%; background: linear-gradient(90deg, var(--gold), var(--gold-lt)); width: 0%; transition: width 0.3s ease; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+<div class="wrapper">
+  <header><h1>Dictado <em>Master</em></h1></header>
+  
+  <div class="card" id="input-section">
+    <div class="lang-selector">
+      <button class="lang-btn active" onclick="setLang('es-ES', this)">ESPAÑOL</button>
+      <button class="lang-btn" onclick="setLang('fr-FR', this)">FRANCÉS</button>
+      <button class="lang-btn" onclick="setLang('en-US', this)">INGLÉS</button>
+    </div>
+    <textarea id="texto" placeholder="Escribe o pega el texto aquí..."></textarea>
+    <button class="btn btn-primary" id="btn-iniciar">Empezar Dictado</button>
+  </div>
+
+  <div class="status-panel hidden" id="status-panel">
+    <div id="status-text" style="font-size: 0.9rem; color: var(--gold-lt); font-weight: bold;"></div>
+    <div class="fragment-box" id="fragment-preview">...</div>
+    
+    <button class="btn btn-primary" id="btn-siguiente">Siguiente Trozo</button>
+    <button class="btn btn-repeat" id="btn-repetir">Repetir Trozo (1)</button>
+    
+    <div style="margin-top: 20px;">
+      <div id="recharge-text" style="font-size: 0.75rem; color: var(--gold); text-align: center; margin-bottom: 4px; text-transform: uppercase; letter-spacing: 1px;">Cargando repetición: 0/3</div>
+      <div class="recharge-bar"><div id="recharge-fill" class="recharge-fill"></div></div>
+    </div>
+    
+    <button class="btn" onclick="location.reload()" style="background:transparent; color:var(--muted); font-size:0.8rem; margin-top:20px; border:1px dashed var(--border);">← Cambiar Texto / Idioma</button>
+  </div>
+</div>
+
+<script>
+const synth = window.speechSynthesis;
+let fragmentos = [];
+let indice = 0;
+let cargas = 1; 
+let pasosContador = 0;
+let idiomaActual = 'es-ES';
+
+function setLang(lang, el) {
+    idiomaActual = lang;
+    document.querySelectorAll('.lang-btn').forEach(b => b.classList.remove('active'));
+    el.classList.add('active');
+}
+
+function hablar(texto) {
+    if (!synth) return;
+    synth.cancel();
+    const utter = new SpeechSynthesisUtterance(texto);
+    utter.lang = idiomaActual;
+    utter.rate = 0.50;
+
+    const voces = synth.getVoices();
+    const vozElegida = voces.find(v => v.lang.toLowerCase().includes(idiomaActual.toLowerCase().split('-')[0]));
+    if (vozElegida) utter.voice = vozElegida;
+    
+    synth.speak(utter);
+}
+
+document.getElementById('btn-iniciar').addEventListener('click', () => {
+    const val = document.getElementById('texto').value.trim();
+    if (!val) return;
+    
+    fragmentos = val.match(/[^.!,?¿¡]+[.!,?¿¡]?/g) || [val];
+    indice = 0;
+    cargas = 1; 
+    pasosContador = 0;
+    
+    document.getElementById('texto').classList.add('oculto');
+    document.getElementById('input-section').classList.add('hidden');
+    document.getElementById('status-panel').classList.remove('hidden');
+    
+    actualizarPantalla();
+    lanzarSiguiente();
+});
+
+function lanzarSiguiente() {
+    if (indice < fragmentos.length) {
+        const frase = fragmentos[indice].trim();
+        document.getElementById('status-text').textContent = `TROZO ${indice + 1} DE ${fragmentos.length}`;
+        document.getElementById('fragment-preview').textContent = "Escuchando...";
+        
+        hablar(frase);
+        indice++;
+        
+        pasosContador++;
+        if (pasosContador >= 3) {
+            cargas++;
+            pasosContador = 0;
+            document.getElementById('recharge-fill').style.background = 'white';
+            setTimeout(() => { document.getElementById('recharge-fill').style.background = ''; }, 200);
+        }
+        actualizarPantalla();
+    } else {
+        document.getElementById('fragment-preview').textContent = "¡Dictado finalizado!";
+        document.getElementById('texto').classList.remove('oculto');
+        document.getElementById('btn-siguiente').disabled = true;
+    }
+}
+
+function repetir() {
+    if (cargas > 0 && indice > 0) {
+        const ultimaFrase = fragmentos[indice - 1].trim();
+        hablar(ultimaFrase);
+        cargas--;
+        actualizarPantalla();
+    }
+}
+
+function actualizarPantalla() {
+    const btnRep = document.getElementById('btn-repetir');
+    btnRep.textContent = `REPETIR TROZO (${cargas})`;
+    btnRep.disabled = (cargas === 0);
+    
+    const porcentaje = (pasosContador / 3) * 100;
+    document.getElementById('recharge-fill').style.width = `${porcentaje}%`;
+    document.getElementById('recharge-text').textContent = `CARGANDO REPETICIÓN: ${pasosContador}/3`;
+}
+
+document.getElementById('btn-siguiente').addEventListener('click', lanzarSiguiente);
+document.getElementById('btn-repetir').addEventListener('click', repetir);
+
+if (synth.onvoiceschanged !== undefined) {
+    synth.onvoiceschanged = () => synth.getVoices();
+}
+</script>
+</body>
+</html>
+
